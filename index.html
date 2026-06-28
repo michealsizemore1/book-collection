@@ -261,6 +261,49 @@
   ::-webkit-scrollbar-track { background: var(--surface); }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  /* AI Scan button */
+  .btn-scan {
+    background: linear-gradient(135deg, #6a11cb, #2575fc);
+    border-color: #6a11cb; color: #fff; font-weight: bold;
+  }
+  .btn-scan:hover { filter: brightness(1.15); border-color: #2575fc; }
+
+  /* Scan overlay */
+  .scan-overlay {
+    display: none; position: fixed; inset: 0; z-index: 999;
+    background: rgba(0,0,0,0.75); align-items: center; justify-content: center;
+    flex-direction: column; gap: 18px;
+  }
+  .scan-overlay.active { display: flex; }
+  .scan-spinner {
+    width: 52px; height: 52px; border: 4px solid var(--border);
+    border-top-color: var(--accent2); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .scan-label { color: var(--text); font-size: 1.1rem; letter-spacing: 0.5px; }
+  .scan-sub   { color: var(--text2); font-size: 0.82rem; }
+
+  /* Settings modal */
+  .settings-modal {
+    display: none; position: fixed; inset: 0; z-index: 600;
+    background: rgba(0,0,0,0.6); align-items: center; justify-content: center;
+  }
+  .settings-modal.open { display: flex; }
+  .settings-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    width: min(480px, 96vw); padding: 28px; position: relative;
+  }
+  .settings-box h2 { color: var(--accent2); margin-bottom: 6px; }
+  .settings-box p  { color: var(--text2); font-size: 0.85rem; line-height: 1.5; margin-bottom: 16px; }
+  .settings-box label { display: block; font-size: 0.82rem; color: var(--text2); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; margin-top: 14px; }
+  .settings-box input { width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius); padding: 10px 12px; font-size: 0.9rem; outline: none; font-family: monospace; }
+  .settings-box input:focus { border-color: var(--accent); }
+  .settings-actions { display: flex; gap: 10px; margin-top: 20px; justify-content: flex-end; }
+  .settings-close { position: absolute; top: 14px; right: 16px; background: none; border: none; color: var(--text2); font-size: 1.4rem; cursor: pointer; }
+  .api-hint { background: var(--surface2); border-radius: 6px; padding: 10px 14px; margin-top: 14px; font-size: 0.8rem; color: var(--text2); line-height: 1.6; }
+  .api-hint a { color: var(--accent2); }
 </style>
 </head>
 <body>
@@ -318,6 +361,7 @@
   <button class="btn" id="btnGenres" title="Manage genres">🏷 Genres</button>
   <button class="btn" id="btnFetchCovers" title="Fetch missing book covers">🖼 Get Covers</button>
   <button class="btn btn-primary" id="btnAdd">＋ Add Book</button>
+  <button class="btn" id="btnSettings" title="AI & Settings">⚙️</button>
 </div>
 
 <main>
@@ -335,6 +379,13 @@
       <button class="modal-close" id="modalClose">✕</button>
     </div>
     <div class="modal-body">
+      <div style="margin-bottom:16px;padding:12px 14px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span style="color:var(--text2);font-size:0.85rem;flex:1;min-width:160px">📷 Point your camera at a book cover and AI will fill in the details automatically.</span>
+        <label class="btn btn-scan" style="cursor:pointer;margin:0" title="Take or upload a photo of the book cover — AI will identify it">
+          📷 Scan Book Cover
+          <input type="file" id="scanFileInput" accept="image/*" capture="environment" style="display:none" onchange="handleScanUpload(this)">
+        </label>
+      </div>
       <div class="form-grid">
         <div class="form-group full">
           <label>Title *</label>
@@ -433,6 +484,34 @@
     <div class="modal-footer">
       <button class="btn" id="modalCancel">Cancel</button>
       <button class="btn btn-primary" id="modalSave">Save Book</button>
+    </div>
+  </div>
+</div>
+
+<!-- AI SCAN OVERLAY -->
+<div class="scan-overlay" id="scanOverlay">
+  <div class="scan-spinner"></div>
+  <div class="scan-label" id="scanLabel">Identifying book…</div>
+  <div class="scan-sub">Claude AI is reading the cover</div>
+</div>
+
+<!-- SETTINGS MODAL -->
+<div class="settings-modal" id="settingsModal">
+  <div class="settings-box">
+    <button class="settings-close" id="settingsClose">✕</button>
+    <h2>⚙️ AI Settings</h2>
+    <p>Enter your Anthropic API key to enable the <strong>📷 Scan Book Cover</strong> feature. The key is stored only in your browser and never sent anywhere except Anthropic's servers.</p>
+    <label for="apiKeyInput">Anthropic API Key</label>
+    <input type="password" id="apiKeyInput" placeholder="sk-ant-api03-…" autocomplete="off" spellcheck="false">
+    <div class="api-hint">
+      Don't have a key? Get one free at
+      <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a>
+      → Sign in → API Keys → Create Key.<br>
+      The <strong>claude-haiku</strong> model used for scanning costs fractions of a cent per scan.
+    </div>
+    <div class="settings-actions">
+      <button class="btn" id="settingsCancel">Cancel</button>
+      <button class="btn btn-primary" id="settingsSave">Save Key</button>
     </div>
   </div>
 </div>
@@ -1040,6 +1119,14 @@ const progressBar  = document.getElementById('coverProgressBar');
 const progressFill = document.getElementById('coverProgressFill');
 
 // ─── COVER FETCHING ──────────────────────────────────────────────────────────
+// Mobile-safe fetch with timeout (AbortSignal.timeout not supported on older iOS/Android)
+function fetchWithTimeout(url, ms) {
+  ms = ms || 12000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(function() { ctrl.abort(); }, ms);
+  return fetch(url, { signal: ctrl.signal }).finally(function() { clearTimeout(timer); });
+}
+
 async function fetchCoverForBook(book) {
   if (fetchingSet.has(book.id)) return;
   if (book.coverUrl !== undefined && book.coverUrl !== null) return; // already tried
@@ -1050,40 +1137,46 @@ async function fetchCoverForBook(book) {
     const a = book.author ? encodeURIComponent(book.author) : '';
 
     // Strategy 1: Open Library — title + author (or title-only if no author)
-    const olQuery = a ? `title=${t}&author=${a}` : `title=${t}`;
-    const res1 = await fetch(`https://openlibrary.org/search.json?${olQuery}&limit=1&fields=cover_i,isbn`, { signal: AbortSignal.timeout(8000) });
-    if (res1.ok) {
-      const d1 = await res1.json();
-      const doc = d1.docs?.[0];
-      if (doc?.cover_i) {
-        url = `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`;
-      } else if (doc?.isbn?.[0]) {
-        url = `https://covers.openlibrary.org/b/isbn/${doc.isbn[0]}-M.jpg`;
+    try {
+      const olQuery = a ? 'title=' + t + '&author=' + a : 'title=' + t;
+      const res1 = await fetchWithTimeout('https://openlibrary.org/search.json?' + olQuery + '&limit=1&fields=cover_i,isbn');
+      if (res1.ok) {
+        const d1 = await res1.json();
+        const doc = d1.docs && d1.docs[0];
+        if (doc && doc.cover_i) {
+          url = 'https://covers.openlibrary.org/b/id/' + doc.cover_i + '-M.jpg';
+        } else if (doc && doc.isbn && doc.isbn[0]) {
+          url = 'https://covers.openlibrary.org/b/isbn/' + doc.isbn[0] + '-M.jpg';
+        }
       }
-    }
+    } catch(e1) { /* OL strategy 1 timed out or failed */ }
 
     // Strategy 2: Google Books fallback
     if (!url) {
-      const gq = a ? `intitle:${t}+inauthor:${a}` : `intitle:${t}`;
-      const res2 = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${gq}&maxResults=1&fields=items(volumeInfo/imageLinks)`, { signal: AbortSignal.timeout(8000) });
-      if (res2.ok) {
-        const d2 = await res2.json();
-        const thumb = d2.items?.[0]?.volumeInfo?.imageLinks?.thumbnail;
-        if (thumb) url = thumb.replace('http://', 'https://').replace('zoom=1', 'zoom=2');
-      }
+      try {
+        const gq = a ? 'intitle:' + t + '+inauthor:' + a : 'intitle:' + t;
+        const res2 = await fetchWithTimeout('https://www.googleapis.com/books/v1/volumes?q=' + gq + '&maxResults=1&fields=items(volumeInfo/imageLinks)');
+        if (res2.ok) {
+          const d2 = await res2.json();
+          const thumb = d2.items && d2.items[0] && d2.items[0].volumeInfo && d2.items[0].volumeInfo.imageLinks && d2.items[0].volumeInfo.imageLinks.thumbnail;
+          if (thumb) url = thumb.replace('http://', 'https://').replace('zoom=1', 'zoom=2');
+        }
+      } catch(e2) { /* Google Books timed out or failed */ }
     }
 
-    // Strategy 3: Open Library title-only (broader search, catches books with wrong/missing author)
+    // Strategy 3: Open Library title-only (broader, catches wrong/missing author)
     if (!url && a) {
-      const res3 = await fetch(`https://openlibrary.org/search.json?title=${t}&limit=1&fields=cover_i,isbn`, { signal: AbortSignal.timeout(8000) });
-      if (res3.ok) {
-        const d3 = await res3.json();
-        const doc3 = d3.docs?.[0];
-        if (doc3?.cover_i) url = `https://covers.openlibrary.org/b/id/${doc3.cover_i}-M.jpg`;
-        else if (doc3?.isbn?.[0]) url = `https://covers.openlibrary.org/b/isbn/${doc3.isbn[0]}-M.jpg`;
-      }
+      try {
+        const res3 = await fetchWithTimeout('https://openlibrary.org/search.json?title=' + t + '&limit=1&fields=cover_i,isbn');
+        if (res3.ok) {
+          const d3 = await res3.json();
+          const doc3 = d3.docs && d3.docs[0];
+          if (doc3 && doc3.cover_i) url = 'https://covers.openlibrary.org/b/id/' + doc3.cover_i + '-M.jpg';
+          else if (doc3 && doc3.isbn && doc3.isbn[0]) url = 'https://covers.openlibrary.org/b/isbn/' + doc3.isbn[0] + '-M.jpg';
+        }
+      } catch(e3) { /* OL strategy 3 timed out or failed */ }
     }
-  } catch { /* network error — leave url empty */ }
+  } catch { /* outer safety net */ }
 
   book.coverUrl = url || null;
   fetchingSet.delete(book.id);
@@ -1108,10 +1201,15 @@ async function fetchAllCovers() {
   btnFetchAll.textContent = '⏳ Fetching…';
   let done = 0;
   const total = missing.length;
+  // Small delay between requests — helps on slow mobile connections
+  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  const delay = isMobile ? 300 : 50;
   for (const book of missing) {
     await fetchCoverForBook(book);
     done++;
     progressFill.style.width = (done / total * 100) + '%';
+    btnFetchAll.textContent = '⏳ ' + done + ' / ' + total;
+    if (delay) await new Promise(function(r){ setTimeout(r, delay); });
   }
   setTimeout(() => {
     progressBar.style.display = 'none';
@@ -1294,9 +1392,10 @@ function render() {
   renderStats();
   bindCardEvents();
 
-  // Kick off background fetches for books with undefined coverUrl
-  books.filter(b => b.coverUrl === undefined && !fetchingSet.has(b.id))
-       .forEach(b => fetchCoverForBook(b));
+  // Kick off background fetches — limit concurrency to avoid overwhelming mobile connections
+  const toFetch = books.filter(b => b.coverUrl === undefined && !fetchingSet.has(b.id));
+  const concurrency = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 2 : 6;
+  toFetch.slice(0, concurrency).forEach(b => fetchCoverForBook(b));
 }
 
 function bindCardEvents() {
@@ -1615,6 +1714,143 @@ document.getElementById('genreModalDone').addEventListener('click', closeGenreMo
 genreModal.addEventListener('click', e => { if (e.target === genreModal) closeGenreModal(); });
 
 btnFetchAll.addEventListener('click', fetchAllCovers);
+
+// ─── AI SETTINGS ─────────────────────────────────────────────────────────────
+const settingsModal  = document.getElementById('settingsModal');
+const apiKeyInput    = document.getElementById('apiKeyInput');
+
+function openSettingsModal() {
+  apiKeyInput.value = localStorage.getItem('anthropicApiKey') || '';
+  settingsModal.classList.add('open');
+  apiKeyInput.focus();
+}
+function closeSettingsModal() { settingsModal.classList.remove('open'); }
+
+document.getElementById('btnSettings').addEventListener('click', openSettingsModal);
+document.getElementById('settingsClose').addEventListener('click', closeSettingsModal);
+document.getElementById('settingsCancel').addEventListener('click', closeSettingsModal);
+settingsModal.addEventListener('click', e => { if (e.target === settingsModal) closeSettingsModal(); });
+document.getElementById('settingsSave').addEventListener('click', () => {
+  const key = apiKeyInput.value.trim();
+  if (!key) { showToast('Please enter a valid API key.'); return; }
+  localStorage.setItem('anthropicApiKey', key);
+  showToast('API key saved ✓');
+  closeSettingsModal();
+});
+
+// ─── AI BOOK SCANNER ─────────────────────────────────────────────────────────
+const scanOverlay = document.getElementById('scanOverlay');
+const scanLabel   = document.getElementById('scanLabel');
+
+async function handleScanUpload(input) {
+  if (!input.files || !input.files[0]) return;
+
+  const apiKey = localStorage.getItem('anthropicApiKey');
+  if (!apiKey) {
+    showToast('Set your Anthropic API key in ⚙️ Settings first.');
+    openSettingsModal();
+    input.value = '';
+    return;
+  }
+
+  const file = input.files[0];
+  input.value = '';
+
+  // Read file as base64
+  const base64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => resolve(e.target.result.split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const mediaType = file.type || 'image/jpeg';
+
+  // Show overlay
+  scanOverlay.classList.add('active');
+  scanLabel.textContent = 'Identifying book…';
+
+  try {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 600,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
+            { type: 'text', text: `Identify this book cover and return ONLY a valid JSON object — no markdown, no explanation — with these exact fields (use null for anything you are unsure of):
+{
+  "title": "...",
+  "author": "...",
+  "year": 1984,
+  "publisher": "...",
+  "genre": "...",
+  "pages": null,
+  "isbn": "...",
+  "notes": "one-sentence description of the book"
+}
+
+Pick genre from: Fiction, Mystery, Thriller, Romance, Fantasy, Science Fiction, Classic, Historical Fiction, Historical Non-Fiction, Biography, Memoir, Non-Fiction, Self-Help, Christian Fiction, Christian Non-Fiction, Children's, YA Fiction, Cookbook, Photography, Travel, Reference, Bible, Religion, Horror, Humor, Finance, Health, Science, History, True Crime, Poetry, Graphic Novel, or a concise custom genre if none fit.` }
+          ]
+        }]
+      })
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err?.error?.message || `API error ${response.status}`);
+    }
+
+    const data = await response.json();
+    const text = data.content?.[0]?.text || '';
+
+    // Extract JSON (handle any stray markdown)
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('Could not parse AI response.');
+    const info = JSON.parse(jsonMatch[0]);
+
+    scanLabel.textContent = 'Filling in details…';
+
+    // Auto-fill form fields
+    if (info.title)     document.getElementById('fTitle').value     = info.title;
+    if (info.author)    document.getElementById('fAuthor').value    = info.author;
+    if (info.year)      document.getElementById('fYear').value      = info.year;
+    if (info.publisher) document.getElementById('fPublisher').value = info.publisher;
+    if (info.genre)     document.getElementById('fGenre').value     = info.genre;
+    if (info.pages)     document.getElementById('fPages').value     = info.pages;
+    if (info.isbn)      document.getElementById('fISBN').value      = info.isbn;
+    if (info.notes)     document.getElementById('fNotes').value     = info.notes;
+
+    // Add new genre to list if needed
+    const g = info.genre;
+    if (g && !userGenres.includes(g)) { userGenres.push(g); saveGenres(); rebuildGenreDatalist(); }
+
+    showToast(`📚 Identified: "${info.title || 'Unknown'}" — review and save!`);
+
+    // Kick off cover fetch for the identified book
+    const tempBook = { id: '__scan__', title: info.title || '', author: info.author || '', coverUrl: undefined };
+    try {
+      await fetchCoverForBook(tempBook);
+      if (tempBook.coverUrl) {
+        document.getElementById('fCoverUrl').value = tempBook.coverUrl;
+        updateCoverPreview();
+      }
+    } catch { /* cover fetch failed, that's ok */ }
+
+  } catch (err) {
+    showToast('Scan failed: ' + err.message);
+  } finally {
+    scanOverlay.classList.remove('active');
+  }
+}
 
 detailOv.addEventListener('click', e => { if (e.target === detailOv) closeDetail(); });
 
