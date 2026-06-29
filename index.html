@@ -580,7 +580,15 @@ function load() {
     return DEFAULT_BOOKS;
   } catch { return DEFAULT_BOOKS; }
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(books)); }
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(books));
+  } catch(e) {
+    if (e.name === 'QuotaExceededError' || e.code === 22) {
+      showToast('⚠️ Storage full — uploaded images are too large. Try a smaller image or use a URL instead.');
+    }
+  }
+}
 
 let books = load();
 if (!books.length) { books = DEFAULT_BOOKS; save(); }
@@ -1427,6 +1435,25 @@ window.retryFetch = function(id) {
 };
 
 // ─── COVER IMAGE HELPERS ─────────────────────────────────────────────────────
+// Resize any image data URL to max 300×450 JPEG — keeps localStorage usage small
+function compressImageDataUrl(dataUrl) {
+  return new Promise(function(resolve) {
+    const img = new Image();
+    img.onload = function() {
+      const MAX_W = 300, MAX_H = 450;
+      const ratio = Math.min(MAX_W / img.width, MAX_H / img.height, 1);
+      const w = Math.round(img.width  * ratio);
+      const h = Math.round(img.height * ratio);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = function() { resolve(dataUrl); }; // fallback: keep original
+    img.src = dataUrl;
+  });
+}
+
 function updateCoverPreview() {
   const url = document.getElementById('fCoverUrl').value.trim();
   const wrap = document.getElementById('coverPreviewWrap');
@@ -1443,15 +1470,19 @@ function updateCoverPreview() {
 function handleCoverUpload(input) {
   if (!input.files || !input.files[0]) return;
   const file = input.files[0];
+  input.value = '';
   const reader = new FileReader();
-  reader.onload = function(e) {
-    const dataUrl = e.target.result;
-    document.getElementById('fCoverUrl').value = dataUrl;
-    updateCoverPreview();
+  reader.onload = async function(e) {
+    try {
+      // Compress to 300×450 JPEG before storing — reduces 3-8MB photos to ~30-60KB
+      const compressed = await compressImageDataUrl(e.target.result);
+      document.getElementById('fCoverUrl').value = compressed;
+      updateCoverPreview();
+    } catch {
+      showToast('Could not read image. Try a different file.');
+    }
   };
   reader.readAsDataURL(file);
-  // Reset so the same file can be re-selected if needed
-  input.value = '';
 }
 
 function clearCoverImage() {
@@ -1835,12 +1866,18 @@ Pick genre from: Fiction, Mystery, Thriller, Romance, Fantasy, Science Fiction, 
 
     showToast(`📚 Identified: "${info.title || 'Unknown'}" — review and save!`);
 
-    // Kick off cover fetch for the identified book
+    // Kick off cover fetch for the identified book; fall back to using the scanned photo itself
     const tempBook = { id: '__scan__', title: info.title || '', author: info.author || '', coverUrl: undefined };
     try {
       await fetchCoverForBook(tempBook);
       if (tempBook.coverUrl) {
         document.getElementById('fCoverUrl').value = tempBook.coverUrl;
+        updateCoverPreview();
+      } else {
+        // No cover found online — compress & use the scanned photo directly
+        const scanDataUrl = 'data:' + mediaType + ';base64,' + base64;
+        const compressed = await compressImageDataUrl(scanDataUrl);
+        document.getElementById('fCoverUrl').value = compressed;
         updateCoverPreview();
       }
     } catch { /* cover fetch failed, that's ok */ }
